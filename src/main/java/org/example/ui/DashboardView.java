@@ -2,6 +2,8 @@ package org.example.ui;
 
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.collections.ListChangeListener;
+import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -14,6 +16,7 @@ import org.example.service.AlertService;
 public class DashboardView extends BorderPane {
 
     private final AlertService alertService;
+    private final FilteredList<Alert> filteredAlerts;
     private final Label iocLabel = new Label("IOC: -");
     private final Label vtLabel = new Label("VT score: -");
     private final Label totalCount = new Label("0");
@@ -24,6 +27,7 @@ public class DashboardView extends BorderPane {
 
     public DashboardView(AlertService alertService) {
         this.alertService = alertService;
+        this.filteredAlerts = new FilteredList<>(alertService.getAlerts(), a -> true);
         getStyleClass().add("app-root");
         setPadding(new Insets(24));
 
@@ -35,9 +39,11 @@ public class DashboardView extends BorderPane {
             vtLabel.setText(newRow == null ? "VT score: -" : "VT score: " + newRow.getVt());
         });
 
-        // Refresh cards and selection whenever alerts are added
-        alertService.getAlerts().addListener((javafx.collections.ListChangeListener<Alert>) c -> {
-            refreshCards();
+        // Cards always show totals for ALL alerts
+        alertService.getAlerts().addListener((ListChangeListener<Alert>) c -> refreshCards());
+
+        // Keep a row selected whenever the visible list changes (import or filter)
+        filteredAlerts.addListener((ListChangeListener<Alert>) c -> {
             if (table.getSelectionModel().isEmpty()) table.getSelectionModel().selectFirst();
         });
 
@@ -119,9 +125,14 @@ public class DashboardView extends BorderPane {
         HBox.setHgrow(search, Priority.ALWAYS);
 
         ComboBox<String> priority = new ComboBox<>();
-        priority.setPromptText("Priority");
         priority.getItems().addAll("All", "High", "Medium", "Low");
+        priority.setValue("All");
         priority.setPrefWidth(160);
+        priority.valueProperty().addListener((obs, oldVal, selected) ->
+                filteredAlerts.setPredicate(alert ->
+                        selected == null
+                                || selected.equals("All")
+                                || alert.getSeverity().getLabel().equalsIgnoreCase(selected)));
 
         ComboBox<String> status = new ComboBox<>();
         status.setPromptText("Status");
@@ -133,10 +144,10 @@ public class DashboardView extends BorderPane {
 
     // ---------- 4 and 5. Alert table ----------
     private TableView<Alert> buildTable() {
-        TableView<Alert> table = new TableView<>(alertService.getAlerts());
+        TableView<Alert> table = new TableView<>(filteredAlerts);
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         table.setFixedCellSize(40);
-        table.setPlaceholder(new Label("No alerts imported"));
+        table.setPlaceholder(new Label("No alerts to show"));
 
         TableColumn<Alert, String> timeCol = new TableColumn<>("Time");
         timeCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().getTime()));
