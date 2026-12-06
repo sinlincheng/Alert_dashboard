@@ -3,6 +3,8 @@ package org.example;
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
+import org.example.controller.DashboardController;
+import org.example.service.AlertService;
 import org.example.ui.DashboardView;
 
 import java.net.URL;
@@ -13,7 +15,11 @@ public class DashboardApp extends Application {
 
     @Override
     public void start(Stage stage) {
-        Scene scene = new Scene(new DashboardView(), 900, 580);
+        AlertService alertService = new AlertService();
+        DashboardView view = new DashboardView(alertService);
+        new DashboardController(view, alertService);
+
+        Scene scene = new Scene(view, 900, 580);
 
         URL css = DashboardApp.class.getResource(CSS_PATH);
         if (css != null) {

@@ -2,40 +2,44 @@ package org.example.ui;
 
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
-import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.TableCell;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
 import javafx.scene.shape.Circle;
+import org.example.model.Alert;
+import org.example.model.Severity;
+import org.example.service.AlertService;
 
 public class DashboardView extends BorderPane {
 
+    private final AlertService alertService;
     private final Label iocLabel = new Label("IOC: -");
     private final Label vtLabel = new Label("VT score: -");
+    private final Label totalCount = new Label("0");
+    private final Label highCount = new Label("0");
+    private final Label mediumCount = new Label("0");
+    private final Label lowCount = new Label("0");
+    private final Button importButton = navButton("Import logs");
 
-    public DashboardView() {
+    public DashboardView(AlertService alertService) {
+        this.alertService = alertService;
         getStyleClass().add("app-root");
         setPadding(new Insets(24));
 
-        TableView<AlertRow> table = buildTable();
+        TableView<Alert> table = buildTable();
         VBox details = buildDetailsPanel();
 
         table.getSelectionModel().selectedItemProperty().addListener((obs, oldRow, newRow) -> {
-            iocLabel.setText(newRow == null ? "IOC: -" : "IOC: " + newRow.sourceIp);
-            vtLabel.setText(newRow == null ? "VT score: -" : "VT score: " + newRow.vt());
+            iocLabel.setText(newRow == null ? "IOC: -" : "IOC: " + newRow.getSourceIp());
+            vtLabel.setText(newRow == null ? "VT score: -" : "VT score: " + newRow.getVt());
         });
-        table.getSelectionModel().selectFirst();
+
+        // Refresh cards and selection whenever alerts are added
+        alertService.getAlerts().addListener((javafx.collections.ListChangeListener<Alert>) c -> {
+            refreshCards();
+            if (table.getSelectionModel().isEmpty()) table.getSelectionModel().selectFirst();
+        });
 
         HBox body = new HBox(12, table, details);
         HBox.setHgrow(table, Priority.ALWAYS);
@@ -51,6 +55,17 @@ public class DashboardView extends BorderPane {
         setCenter(panel);
     }
 
+    public void setOnImport(Runnable action) {
+        importButton.setOnAction(e -> action.run());
+    }
+
+    private void refreshCards() {
+        totalCount.setText(String.valueOf(alertService.getAlerts().size()));
+        highCount.setText(String.valueOf(alertService.count(Severity.HIGH)));
+        mediumCount.setText(String.valueOf(alertService.count(Severity.MEDIUM)));
+        lowCount.setText(String.valueOf(alertService.count(Severity.LOW)));
+    }
+
     // ---------- 1. Sidebar ----------
     private VBox buildSidebar() {
         VBox sidebar = new VBox(10);
@@ -61,12 +76,12 @@ public class DashboardView extends BorderPane {
         Button dashboard = navButton("Dashboard");
         dashboard.getStyleClass().add("nav-active");
 
-        sidebar.getChildren().addAll(dashboard, navButton("Import logs"), navButton("Alerts"),
+        sidebar.getChildren().addAll(dashboard, importButton, navButton("Alerts"),
                 navButton("IOC lookup"), navButton("Export"));
         return sidebar;
     }
 
-    private Button navButton(String text) {
+    private static Button navButton(String text) {
         Button button = new Button(text);
         button.setMaxWidth(Double.MAX_VALUE);
         button.getStyleClass().add("nav-button");
@@ -76,16 +91,15 @@ public class DashboardView extends BorderPane {
     // ---------- 2. Summary cards ----------
     private HBox buildCards() {
         return new HBox(12,
-                card("Total alerts", 24, "card-total"),
-                card("High", 5, "card-high"),
-                card("Medium", 9, "card-medium"),
-                card("Low", 10, "card-low"));
+                card("Total alerts", totalCount, "card-total"),
+                card("High", highCount, "card-high"),
+                card("Medium", mediumCount, "card-medium"),
+                card("Low", lowCount, "card-low"));
     }
 
-    private VBox card(String title, int count, String styleClass) {
+    private VBox card(String title, Label countLabel, String styleClass) {
         Label titleLabel = new Label(title);
         titleLabel.getStyleClass().add("card-title");
-        Label countLabel = new Label(String.valueOf(count));
         countLabel.getStyleClass().add("card-count");
 
         VBox card = new VBox(4, titleLabel, countLabel);
@@ -118,30 +132,29 @@ public class DashboardView extends BorderPane {
     }
 
     // ---------- 4 and 5. Alert table ----------
-    private TableView<AlertRow> buildTable() {
-        TableView<AlertRow> table = new TableView<>();
+    private TableView<Alert> buildTable() {
+        TableView<Alert> table = new TableView<>(alertService.getAlerts());
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         table.setFixedCellSize(40);
         table.setPlaceholder(new Label("No alerts imported"));
 
-        TableColumn<AlertRow, String> timeCol = new TableColumn<>("Time");
-        timeCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().time));
+        TableColumn<Alert, String> timeCol = new TableColumn<>("Time");
+        timeCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().getTime()));
 
-        TableColumn<AlertRow, String> ipCol = new TableColumn<>("Source IP");
-        ipCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().sourceIp));
+        TableColumn<Alert, String> ipCol = new TableColumn<>("Source IP");
+        ipCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().getSourceIp()));
 
-        TableColumn<AlertRow, String> typeCol = new TableColumn<>("Alert type");
-        typeCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().type));
+        TableColumn<Alert, String> typeCol = new TableColumn<>("Alert type");
+        typeCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().getType()));
 
-        TableColumn<AlertRow, String> vtCol = new TableColumn<>("VT");
-        vtCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().vt()));
+        TableColumn<Alert, String> vtCol = new TableColumn<>("VT");
+        vtCol.setCellValueFactory(d -> new ReadOnlyStringWrapper(d.getValue().getVt()));
 
-        TableColumn<AlertRow, Level> levelCol = new TableColumn<>("Priority");
-        levelCol.setCellValueFactory(d -> new ReadOnlyObjectWrapper<>(d.getValue().level));
+        TableColumn<Alert, Severity> levelCol = new TableColumn<>("Priority");
+        levelCol.setCellValueFactory(d -> new ReadOnlyObjectWrapper<>(d.getValue().getSeverity()));
         levelCol.setCellFactory(col -> new LevelCell());
 
         table.getColumns().addAll(timeCol, ipCol, typeCol, vtCol, levelCol);
-
         return table;
     }
 
@@ -176,52 +189,18 @@ public class DashboardView extends BorderPane {
         return button;
     }
 
-    // ---------- Temporary helpers (swap for your Alert and Severity classes) ----------
-    private enum Level {
-        HIGH("High", "dot-red"),
-        MEDIUM("Medium", "dot-yellow"),
-        LOW("Low", "dot-green");
-
-        final String label;
-        final String dotClass;
-
-        Level(String label, String dotClass) {
-            this.label = label;
-            this.dotClass = dotClass;
-        }
-    }
-
-    private static class AlertRow {
-        final String time, sourceIp, type;
-        final int vtScore, vtTotal;
-        final Level level;
-
-        AlertRow(String time, String sourceIp, String type, int vtScore, int vtTotal, Level level) {
-            this.time = time;
-            this.sourceIp = sourceIp;
-            this.type = type;
-            this.vtScore = vtScore;
-            this.vtTotal = vtTotal;
-            this.level = level;
-        }
-
-        String vt() {
-            return vtScore + "/" + vtTotal;
-        }
-    }
-
     /** Coloured dot plus text label, so colour is never the only signal. */
-    private static class LevelCell extends TableCell<AlertRow, Level> {
+    private static class LevelCell extends TableCell<Alert, Severity> {
         @Override
-        protected void updateItem(Level item, boolean empty) {
+        protected void updateItem(Severity item, boolean empty) {
             super.updateItem(item, empty);
             if (empty || item == null) {
                 setGraphic(null);
                 return;
             }
             Circle dot = new Circle(5);
-            dot.getStyleClass().addAll("priority-dot", item.dotClass);
-            HBox box = new HBox(8, dot, new Label(item.label));
+            dot.getStyleClass().addAll("priority-dot", item.getDotClass());
+            HBox box = new HBox(8, dot, new Label(item.getLabel()));
             box.setAlignment(Pos.CENTER_LEFT);
             setGraphic(box);
         }
